@@ -113,22 +113,7 @@ Page
             Caption: Commercial & Partnerships
             Content: founder@ais-platform.dev
 
-        EmailSupport
-            Type: Text
-            Caption: Specification & Security
-            Content: support@ais-platform.dev
-
         TelegramLink
             Type: Link
             Caption: Telegram (@Pastalog)
             Navigate: https://t.me/Pastalog
-
-        GitHubLink
-            Type: Link
-            Caption: GitHub (ais-space)
-            Navigate: https://github.com/ais-space
-
-        LinkedInLink
-            Type: Link
-            Caption: LinkedIn (Vladimir Sitnikov)
-            Navigate: https://www.linkedin.com/in/vladimir-sitnikov-3a61433b5
