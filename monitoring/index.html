@@ -238,6 +238,38 @@
 other =&gt; panic!("unknown descriptor: {other}"), // &lt;-- crashes process (exit 101) instead of returning Err</code></pre>
         <p><strong>Execution Proof &amp; Fix Verification:</strong> Passing a minimal 11-byte WASM module pushing <code>0xFFFFFFFF</code> aborts the CLI with <code>thread 'main' panicked at crates/cli-support/src/descriptor.rs:345:22: unknown descriptor: 4294967295 (exit code 101)</code>. Replacing unconditional panics with <code>bail!("unknown descriptor value: {other}")</code> (<a class="repo-link" href="https://github.com/wasm-bindgen/wasm-bindgen/pull/5461" target="_blank" rel="noopener">PR #5461</a>) restores graceful error handling.</p>
       </div>
+
+      <div class="card card-highlight">
+        <h3>Sample Report #3 — Publicly Resolved Rust / WebAssembly Case (<code>webxtism</code>: Guest-Triggered Host Panics &amp; Hangs, Fixed by Maintainer)</h3>
+        <p>
+          Published with the maintainer's written permission. Below is a resolved Rust/WASM case in <a class="repo-link" href="https://github.com/anlumo/webxtism" target="_blank" rel="noopener">anlumo/webxtism</a> (experimental Extism-compatible WASM plugin runtime on Wasmer): three robustness defects, each proven by executed PoC, all fixed on <code>main</code> and re-verified by execution — including the maintainer's own regression tests written from our PoCs.
+        </p>
+        <table class="meta-table">
+          <tbody>
+            <tr>
+              <th>Public Upstream Links</th>
+              <td>
+                <a class="repo-link" href="https://github.com/anlumo/webxtism" target="_blank" rel="noopener">anlumo/webxtism</a> ·
+                <a class="repo-link" href="https://github.com/anlumo/webxtism/commit/fc0cf50" target="_blank" rel="noopener">Fix commit fc0cf50</a> (findings 1–3) ·
+                <a class="repo-link" href="https://github.com/anlumo/webxtism/commit/b456fb8bcc685f379757feb5812be65ee8a8fb7e" target="_blank" rel="noopener">Fix commit b456fb8</a> (loader timeouts + manifest-hash check)
+              </td>
+            </tr>
+            <tr>
+              <th>Component / Location</th>
+              <td><code>src/plugin.rs</code> (guest return-code path), <code>src/kernel.rs</code> (host function stubs), execution-limits configuration (timeouts, memory caps)</td>
+            </tr>
+            <tr>
+              <th>Defect Class</th>
+              <td>Guest-triggerable host-process panic (exit code <code>101</code>) via <code>todo!()</code> stubs; missing execution limits letting a looping guest hang the host thread (observed 60&nbsp;s stall, exit code <code>124</code> on external kill). Availability only — no sandbox escape demonstrated.</td>
+            </tr>
+            <tr>
+              <th>Verification Status</th>
+              <td>Each finding proven by executed PoC; the maintainer independently reproduced all three. Post-fix re-verification passed on pins <code>195c1a6</code> and <code>b456fb8</code>, including the maintainer's regression suites <code>tests/guest_errors.rs</code> (6/6), <code>tests/limits.rs</code> (10/10 default, 14/14 with timeouts) and manifest tests (3/3).</td>
+            </tr>
+          </tbody>
+        </table>
+        <p><strong>Root Cause &amp; Fix:</strong> A guest returning non-zero <code>i32</code> from an exported function fell into a <code>todo!()</code> stub and killed the whole host process instead of returning a guest error; guest calls to unimplemented host functions (<code>http_request</code> / <code>http_status_code</code> / <code>http_headers</code>) panicked the same way. No fuel, epoch interruption, or timeout existed, so a looping guest hung its host thread. The maintainer's fix converts the stubs into proper errors, adds opt-in wall-clock timeouts, per-memory page caps, a 1&nbsp;MiB default variable limit, and manifest-hash verification for module downloads (matching upstream Extism behavior). Credit, verbatim per the maintainer's terms: <em>found by Vladimir Sitnikov with Sir Revizor</em>.</p>
+      </div>
     </section>
 
     <section>
@@ -248,7 +280,7 @@ other =&gt; panic!("unknown descriptor: {other}"), // &lt;-- crashes process (ex
           All proactive research and pre-qualification of prospective leads is performed <strong>exclusively on public open-source GitHub repositories in a local isolated environment</strong> under strict Coordinated Vulnerability Disclosure (CVD) rules — never interacting with live production deployments or unauthorized private code. Any critical defect putting live user funds at immediate risk is reported to the project maintainer immediately and free of charge with zero commercial conditions.
         </p>
         <p>
-          <strong>Why Active Cases Are Numbered (<code>Case #001</code>, <code>Case #002</code>, ...):</strong> Because even revealing that an unpatched vulnerability exists in a named project can alert attackers before a patch is released, we never publish a project's name while an embargo is running. On our public board (<a class="repo-link" href="https://github.com/ais-space/disclosures" target="_blank" rel="noopener">github.com/ais-space/disclosures</a>), pending evaluations are tracked strictly by sequential number and technology domain (e.g., <em>Case #001 — Rust/WASM Plug-in Runtime SDK</em>, <em>Case #002 — Rust/WASM Host Library</em>, <em>Case #003 — Solidity Smart-Contract Library</em>).
+          <strong>Why Active Cases Are Numbered (<code>Case #001</code>, <code>Case #002</code>, ...):</strong> Because even revealing that an unpatched vulnerability exists in a named project can alert attackers before a patch is released, we never publish a project's name while an embargo is running. On our public board (<a class="repo-link" href="https://github.com/ais-space/disclosures" target="_blank" rel="noopener">github.com/ais-space/disclosures</a>), pending evaluations are tracked strictly by sequential number and technology domain (e.g., <em>Case #001 — Rust/WASM Plug-in Runtime SDK</em>, <em>Case #003 — Solidity Smart-Contract Library</em>). <em>Case #002 — Rust/WASM Host Library</em> is now resolved and published above as the <code>webxtism</code> sample report: embargo lifted by the maintainer, all findings fixed on <code>main</code>.
         </p>
         <p>
           Once an embargo period concludes, each numbered case resolves to one of two permanent records:
