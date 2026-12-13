@@ -109,103 +109,13 @@
     </section>
 
     <section id="sample-report">
-      <h2>Sanitized Sample Technical Report ("1-of-N" Demo)</h2>
+      <h2>Public Sample Technical Reports — Real Revizor Cases</h2>
       <p class="subtitle">
-        Below is a complete, sanitized sample report (<code>ExampleVault.sol</code>) illustrating the exact structure, execution trace depth, refuted-candidate filtering, and patch verification delivered to clients.
+        Below are two publicly verifiable sample reports illustrating the exact structure, execution trace depth, and fix verification delivered to clients. Security vulnerabilities remain strictly under embargo (or permanent confidentiality at the maintainer's request) — only openly shareable robustness cases are shown.
       </p>
 
       <div class="card card-highlight">
-        <h3>1. Finding Passport</h3>
-        <table class="meta-table">
-          <tbody>
-            <tr>
-              <th>Repository / Commit</th>
-              <td><code>example-defi-protocol</code> / commit <code>a1b2c3d</code> (branch: <code>main</code>)</td>
-            </tr>
-            <tr>
-              <th>Component / Function</th>
-              <td><code>contracts/vault/ExampleVault.sol</code> — <code>claimAndCompound(uint256 amount, uint256 minShares)</code></td>
-            </tr>
-            <tr>
-              <th>Defect Class</th>
-              <td>Reward Debt Accounting Desynchronization</td>
-            </tr>
-            <tr>
-              <th>Severity</th>
-              <td><strong>Medium</strong> (no direct theft of principal deposits, but every partial compound permanently erases the user's uncompounded pending reward balance, locking those reward tokens inside the vault contract)</td>
-            </tr>
-            <tr>
-              <th>Verification Status</th>
-              <td>Confirmed via local execution harness (Foundry); mainnet and public testnets were NOT touched.</td>
-            </tr>
-          </tbody>
-        </table>
-
-        <h3>2. Summary &amp; Root Cause</h3>
-        <p>
-          The <code>claimAndCompound</code> function explicitly allows a user to reinvest a partial amount of their accrued rewards (<code>amount &lt;= pending</code>) into newly minted vault shares. However, at the end of the function, <code>user.rewardDebt</code> is reset based on the user's full updated share balance as if the entire <code>pending</code> reward had been claimed or compounded. Consequently, the uncompounded remainder (<code>pending - amount</code>) is silently wiped from the user's claimable balance and permanently orphaned inside the contract.
-        </p>
-        <p>Sanitized code snippet (<code>contracts/vault/ExampleVault.sol</code>, lines 142–153):</p>
-<pre><code>function claimAndCompound(uint256 amount, uint256 minShares) external nonReentrant returns (uint256 minted) {
-    UserInfo storage user = userInfo[msg.sender];
-    uint256 pending = (user.shares * accRewardPerShare) / 1e18 - user.rewardDebt;
-    require(amount &lt;= pending, "ExampleVault: exceeds pending");
-
-    minted = _convertToShares(amount);
-    require(minted &gt;= minShares, "ExampleVault: slippage");
-    totalShares += minted;
-    user.shares += minted;
-    user.rewardDebt = (user.shares * accRewardPerShare) / 1e18; // &lt;-- BUG: overwrites full debt, erasing (pending - amount)
-}</code></pre>
-
-        <h3>3. Reproducible PoC &amp; Execution Trace</h3>
-        <p>
-          Local test execution command:<br>
-          <code>forge test --match-test test_ClaimAndCompound_PartialErasesUnclaimedRewards -vvv</code>
-        </p>
-        <ul class="clean">
-          <li><strong>Initial vault state:</strong> <code>totalAssets = 100_000e18</code>, <code>totalShares = 100_000e18</code>, reward index <code>accRewardPerShare = 0.05e18</code> (<code>50_000_000_000_000_000</code>).</li>
-          <li><strong>Actor Alice position:</strong> <code>user.shares = 10_000e18</code>, <code>user.rewardDebt = 0</code>. Accrued claimable reward <code>pending = 500e18</code>.</li>
-          <li><strong>Alice executes:</strong> <code>vault.claimAndCompound(200e18, 200e18)</code> (compounding 200 out of 500 accrued reward tokens).</li>
-          <li><strong>Target invariant:</strong> <code>claimable_before == compounded_amount + claimable_after</code> (<code>500e18 == 200e18 + 300e18</code>).</li>
-          <li><strong>BEFORE execution:</strong> <code>user.shares = 10_000.000000e18</code>, <code>user.rewardDebt = 0.000000e18</code>, <code>claimable_before (pending) = 500.000000e18</code>.</li>
-          <li><strong>AFTER calling <code>claimAndCompound(200e18, 200e18)</code>:</strong> <code>minted = 200.000000e18</code>, <code>user.shares = 10_200.000000e18</code>, <code>user.rewardDebt = (10_200e18 * 0.05e18) / 1e18 = 510.000000e18</code>, <code>claimable_after = 0.000000e18</code>.</li>
-          <li><strong>Measured discrepancy:</strong> <strong>300.000000e18 reward tokens (60% of Alice's accrued yield)</strong> are permanently lost to the user in a single valid partial-compound transaction.</li>
-        </ul>
-
-        <h3>4. Candidates Refuted by Execution (Noise Filtered Out for Your Team)</h3>
-        <p>
-          Standard static analyzers flag several locations in this contract that look alarming on paper. We tested each candidate via actual execution and proved them safe so your engineers waste zero time triaging false positives:
-        </p>
-        <ul class="clean">
-          <li><strong>Refuted Candidate A (<code>ExampleVault.sol:98</code>, rounding direction in <code>_convertToShares</code> on initial deposit):</strong> Static scanners flag a potential first-depositor inflation/donation attack resulting in zero-share mints. Execution testing against the constructor's virtual offset initialization (<code>VIRTUAL_SHARES = 1e6</code> and <code>VIRTUAL_ASSETS = 1e6</code> at line 44) proved that for any user deposit <code>&gt;= 1000 wei</code>, an attacker donating up to <code>10_000e18</code> tokens suffers an immediate <code>&gt;99.99%</code> capital loss. <strong>Verdict: SAFE (Refuted by execution).</strong></li>
-          <li><strong>Refuted Candidate B (<code>ExampleVault.sol:211</code>, state update ordering in <code>emergencyWithdraw</code>):</strong> Static scanners flag <code>asset.safeTransfer(msg.sender, assets)</code> occurring prior to the <code>lastHarvestBlock</code> update as a reentrancy hazard. Execution testing with a malicious ERC-777 callback token confirmed that the function is guarded by <code>nonReentrant</code> and zeroes <code>user.shares</code> at line 206 before the external call; a stale <code>lastHarvestBlock</code> within the same transaction cannot be leveraged to extract extra funds or shares. <strong>Verdict: SAFE (Refuted by execution).</strong></li>
-        </ul>
-
-        <h3>5. Fix Recommendation &amp; Post-Fix Verification</h3>
-        <p>
-          Deduct the uncompounded reward remainder (<code>unpaid = pending - amount</code>) from the newly calculated reward debt baseline (since <code>user.shares</code> increased, <code>newBaseline = (user.shares * accRewardPerShare) / 1e18</code> is guaranteed to be strictly greater than <code>pending</code> and <code>unpaid</code>, preventing underflow):
-        </p>
-<pre><code>     totalShares += minted;
-     user.shares += minted;
--    user.rewardDebt = (user.shares * accRewardPerShare) / 1e18;
-+    uint256 unpaid = pending - amount;
-+    uint256 newBaseline = (user.shares * accRewardPerShare) / 1e18;
-+    user.rewardDebt = newBaseline - unpaid;
- }</code></pre>
-        <p>
-          <strong>Post-fix test execution result:</strong> <code>forge test --match-test test_ClaimAndCompound_PartialErasesUnclaimedRewards -vvv</code> — <strong>PASS</strong>. After calling <code>claimAndCompound(200e18, 200e18)</code>, <code>user.rewardDebt</code> updates to <code>210.000000e18</code>, leaving <code>claimable_after = 300.000000e18</code>. The accounting invariant <code>claimable_before == compounded_amount + claimable_after</code> holds across 10,000 fuzz runs.
-        </p>
-
-        <h3>6. Summary of Remaining Candidates in Triage ("1-of-N" Rule)</h3>
-        <ul class="clean">
-          <li><strong>[Candidate #2 — <code>Router.sol</code>]:</strong> residual non-zero ERC-20 allowance remains active on the routing adapter after a multi-hop swap experiences a partial fill on the secondary pool (Medium / Hardening).</li>
-          <li><strong>[Candidate #3 — <code>EpochDistributor.sol</code>]:</strong> non-strict boundary check (<code>block.timestamp == epochEnd</code>) creates a single-block window where reward snapshotting and epoch counter increment can desynchronize (Low / State-transition drift).</li>
-        </ul>
-      </div>
-
-      <div class="card card-highlight">
-        <h3>Sample Report #2 — Publicly Verifiable Rust / WebAssembly Case (<code>wasm-bindgen</code> Issues #5459, #5460 &amp; Fix PR #5461)</h3>
+        <h3>Sample Report #1 — Publicly Verifiable Rust / WebAssembly Case (<code>wasm-bindgen</code> Issues #5459, #5460 &amp; Fix PR #5461)</h3>
         <p>
           While security vulnerabilities remain strictly under embargo (or permanent confidentiality at the maintainer's request), non-security robustness defects can be shared openly. Below is a live, publicly verifiable Rust/WASM case found by Sir Revizor in <a class="repo-link" href="https://github.com/wasm-bindgen/wasm-bindgen" target="_blank" rel="noopener">wasm-bindgen/wasm-bindgen</a>:
         </p>
@@ -240,7 +150,7 @@ other =&gt; panic!("unknown descriptor: {other}"), // &lt;-- crashes process (ex
       </div>
 
       <div class="card card-highlight">
-        <h3>Sample Report #3 — Publicly Resolved Rust / WebAssembly Case (<code>webxtism</code>: Guest-Triggered Host Panics &amp; Hangs, Fixed by Maintainer)</h3>
+        <h3>Sample Report #2 — Publicly Resolved Rust / WebAssembly Case (<code>webxtism</code>: Guest-Triggered Host Panics &amp; Hangs, Fixed by Maintainer)</h3>
         <p>
           Published with the maintainer's written permission. Below is a resolved Rust/WASM case in <a class="repo-link" href="https://github.com/anlumo/webxtism" target="_blank" rel="noopener">anlumo/webxtism</a> (experimental Extism-compatible WASM plugin runtime on Wasmer): three robustness defects, each proven by executed PoC, all fixed on <code>main</code> and re-verified by execution — including the maintainer's own regression tests written from our PoCs.
         </p>
